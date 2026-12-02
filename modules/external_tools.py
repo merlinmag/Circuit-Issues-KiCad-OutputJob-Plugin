@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 import shutil
@@ -138,6 +139,20 @@ def _tail(text: str, limit: int = 600) -> str:
     return text if len(text) <= limit else "..." + text[-limit:]
 
 
+def _jlc_project_options(board_path: Path, config_mod) -> dict:
+    """Options saved by the JLC plugin's dialog next to the board (``fabrication-toolkit-options.json``)."""
+    name = getattr(config_mod, "optionsFileName", "fabrication-toolkit-options.json")
+    path = board_path.parent / name
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+
 def _run_jlc_in_process(package_dir: Path, board_path: Path) -> Tuple[bool, str]:
     """Drive the JLC plugin's own non-interactive processing thread (no form, no browser)."""
     thread_mod = _import_plugin_submodule(package_dir, "thread")
@@ -162,6 +177,10 @@ def _run_jlc_in_process(package_dir: Path, board_path: Path) -> Tuple[bool, str]
     else:
         default_options[options_mod.NO_BACKUP_OPT] = False
     options = utils_mod.load_user_options(default_options)
+    # The plugin finds its per-project options file through pcbnew.GetBoard(), which is
+    # empty in a headless run: read <board dir>/fabrication-toolkit-options.json here, so
+    # e.g. "EXCLUDE DNP" and "EXTRA_LAYERS" set in KiCad apply to CI builds too.
+    options.update(_jlc_project_options(board_path, config_mod))
     options[options_mod.OPEN_BROWSER_OPT] = False
 
     output_dir = board_path.parent / config_mod.outputFolder
