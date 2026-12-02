@@ -88,6 +88,29 @@ class ExternalToolsTests(unittest.TestCase):
         ok, message = external_tools.run_jlcpcb_plugin(self.board, headless=True)
         self.assertTrue(ok, message)
 
+    def test_jlc_reads_project_options_file(self) -> None:
+        pkg = self._install_fake_jlc()
+        (pkg / "thread.py").write_text(
+            "import json, os\n"
+            "class ProcessThread:\n"
+            "    def __init__(self, wx, options, cli, openBrowser, nonInteractive):\n"
+            "        out = os.path.join(os.path.dirname(cli), 'production')\n"
+            "        os.makedirs(out, exist_ok=True)\n"
+            "        json.dump(options, open(os.path.join(out, 'options.json'), 'w'))\n"
+            "    def join(self):\n"
+            "        pass\n",
+            encoding="utf-8",
+        )
+        (self.project / "fabrication-toolkit-options.json").write_text(
+            '{"d": true, "e": "User.Eco1", "b": true}', encoding="utf-8")
+        ok, message = external_tools.run_jlcpcb_plugin(self.board, headless=True)
+        self.assertTrue(ok, message)
+        import json
+        opts = json.loads((self.project / "production" / "options.json").read_text(encoding="utf-8"))
+        self.assertTrue(opts["d"])
+        self.assertEqual(opts["e"], "User.Eco1")
+        self.assertFalse(opts["b"])  # the browser stays closed whatever the file says
+
     def test_jlc_missing_board_fails(self) -> None:
         self._install_fake_jlc()
         ok, message = external_tools.run_jlcpcb_plugin(self.project / "missing.kicad_pcb", headless=True)
